@@ -1,0 +1,76 @@
+# Plasma Terminal Demo
+
+A C++17 ANSI/ASCII demoscene-style terminal renderer with a plasma background, depth-tested rotating cube, and staged effects director.
+
+## What This Project Does
+
+- Renders a real-time animated scene directly in the terminal using 24-bit ANSI colors.
+- Combines multiple layers:
+  - plasma field
+  - rotating cube (filled faces + visible edges, depth-tested)
+  - staged effect overlays (flare, raster bars, tunnel, metaballs, starfield)
+  - post FX (scanline + beat pulse)
+- Uses an automatic "director" timeline that switches effect stages every few seconds.
+
+## Code Overview
+
+- `plasma.cpp`: single-source implementation (math, scene update, rasterization, effects, terminal output, timing, signal handling).
+- `CMakeLists.txt`: minimal CMake build config for a single executable target.
+
+Runtime characteristics:
+
+- Resolution: `160x80` character cells.
+- Frame pacing: ~30 ms sleep per frame (~33 FPS target).
+- Terminal mode:
+  - alternate screen enabled while demo runs
+  - cursor hidden during playback
+  - line wrap disabled during playback
+  - terminal state restored on exit
+
+## Build
+
+```bash
+cmake -S . -B build
+cmake --build build
+```
+
+## Run
+
+```bash
+./build/plasma
+```
+
+## Demo Controls
+
+There are currently no interactive per-key controls (no pause/next-stage hotkeys yet).  
+Playback is driven automatically by time.
+
+- `Ctrl+C`: stop demo cleanly (SIGINT handled, terminal restored).
+- Automatic stage progression:
+  - Stage 0: `PLASMA` (base scene)
+  - Stage 1: `FLARE`
+  - Stage 2: `RASTER`
+  - Stage 3: `TUNNEL`
+  - Stage 4: `METABALL`
+
+Stage labels are shown in the top-left badge during playback.
+
+## Tuning Controls (Edit Constants)
+
+In `plasma.cpp`:
+
+- `DIRECTOR_STAGE_SECONDS`: duration of each stage.
+- `DIRECTOR_FADE_SECONDS`: crossfade in/out envelope for stage transitions.
+- `width`, `height`: terminal render resolution.
+- `scale`, `distance`: cube projection size/depth.
+
+Useful example:
+
+- Faster stage cycling: lower `DIRECTOR_STAGE_SECONDS` (for example `5.0f -> 3.0f`).
+- Softer transitions: increase `DIRECTOR_FADE_SECONDS`.
+
+## Notes / Troubleshooting
+
+- If the terminal appears visually unstable, use a modern terminal with truecolor support.
+- If glyph artifacts appear after an abnormal stop, run `reset` in the terminal.
+- For consistent layout, use a window at least `160x80` cells.

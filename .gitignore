@@ -1,0 +1,23 @@
+# Build directories
+build/
+build_local/
+
+# Compiled binaries
+plasma
+plasma_*
+plasma.*.old
+
+# Editor / OS junk
+*.bak
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.code-workspace
+.ccls-cache/
+compile_commands.json
