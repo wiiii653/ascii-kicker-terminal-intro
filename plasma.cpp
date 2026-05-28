@@ -8,12 +8,20 @@
 #include <cstdio>
 #include <climits>
 #include <csignal>
+#include <cstdlib>
 #include <limits>
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include <fstream>
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_mixer.h>
+
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#elif defined(__FreeBSD__)
+#include <sys/sysctl.h>
+#include <sys/types.h>
+#endif
 
 // ANSI escape codes
 const std::string RESET = "\033[0m";
@@ -461,22 +469,50 @@ void getTerminalSize(int& w, int& h) {
 
 std::string resolveAssetPath(const char* argv0, const std::string& filename) {
     char exe_path[PATH_MAX];
+
+#if defined(__linux__)
+    // Linux: /proc/self/exe symlink
     ssize_t n = readlink("/proc/self/exe", exe_path, sizeof(exe_path) - 1);
     if (n > 0) {
         exe_path[n] = '\0';
         std::string full(exe_path);
         size_t slash = full.find_last_of('/');
-        if (slash != std::string::npos) {
+        if (slash != std::string::npos)
             return full.substr(0, slash + 1) + filename;
-        }
     }
 
+#elif defined(__APPLE__)
+    // macOS: _NSGetExecutablePath
+    uint32_t size = sizeof(exe_path);
+    if (_NSGetExecutablePath(exe_path, &size) == 0) {
+        std::string full(exe_path);
+        size_t slash = full.find_last_of('/');
+        if (slash != std::string::npos)
+            return full.substr(0, slash + 1) + filename;
+    }
+
+#elif defined(__FreeBSD__)
+    // FreeBSD: sysctl KERN_PROC_PATHNAME
+    size_t size = sizeof(exe_path);
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1};
+    if (sysctl(mib, 4, exe_path, &size, nullptr, 0) == 0) {
+        std::string full(exe_path);
+        size_t slash = full.find_last_of('/');
+        if (slash != std::string::npos)
+            return full.substr(0, slash + 1) + filename;
+    }
+#endif
+
+    // Fallback: use argv[0] directory
     if (argv0 && argv0[0] != '\0') {
         std::string arg0(argv0);
         size_t slash = arg0.find_last_of('/');
         if (slash != std::string::npos) {
             return arg0.substr(0, slash + 1) + filename;
         }
+        // Also try ./argv0/../filename
+        std::string cwd = "./";
+        return cwd + filename;
     }
 
     return filename;

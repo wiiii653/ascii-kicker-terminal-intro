@@ -57,17 +57,40 @@ Runtime characteristics:
   - line wrap disabled during playback
   - terminal state restored on exit
 
+## Dependencies
+
+- **C++17 compiler** (GCC 8+, Clang 7+, Apple Clang 14+)
+- **CMake** ≥ 3.16
+- **SDL2** and **SDL2_mixer** development libraries
+
+### Install dependencies
+
+| System | Command |
+|--------|---------|
+| **Debian / Ubuntu** | `sudo apt install cmake build-essential libsdl2-dev libsdl2-mixer-dev` |
+| **Fedora / RHEL** | `sudo dnf install cmake gcc-c++ SDL2-devel SDL2_mixer-devel` |
+| **Arch Linux** | `sudo pacman -S cmake base-devel sdl2 sdl2_mixer` |
+| **macOS (Homebrew)** | `brew install cmake sdl2 sdl2_mixer` |
+| **FreeBSD** | `pkg install cmake sdl2 sdl2_mixer` |
+
 ## Build
 
 ```bash
-cmake -S . -B build
+# Option 1 — build helper (recommended)
+chmod +x build.sh
+./build.sh
+
+# Option 2 — manual CMake
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
 ## Run
 
 ```bash
-./build/plasma
+./build.sh run       # via build helper (assets resolved automatically)
+# or:
+cd build && ./plasma # binary reads assets from its own directory
 ```
 
 ## Demo Controls
