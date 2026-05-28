@@ -63,10 +63,17 @@ Runtime characteristics:
 - **CMake** ≥ 3.16
 - **SDL2** and **SDL2_mixer** development libraries
 
-### Install dependencies
+### Auto-install (Linux, macOS, FreeBSD)
+
+```bash
+bash install_deps.sh
+```
+
+The script detects your system and runs the right package manager. Supports Debian/Ubuntu, Fedora, Arch, openSUSE, Alpine, Void, Gentoo, NixOS (via nix-shell), macOS (Homebrew), and FreeBSD.
+
+### Manual install
 
 | System | Command |
-|--------|---------|
 | **Debian / Ubuntu** | `sudo apt install cmake build-essential libsdl2-dev libsdl2-mixer-dev` |
 | **Fedora / RHEL** | `sudo dnf install cmake gcc-c++ SDL2-devel SDL2_mixer-devel` |
 | **Arch Linux** | `sudo pacman -S cmake base-devel sdl2 sdl2_mixer` |
