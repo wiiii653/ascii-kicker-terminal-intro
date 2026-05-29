@@ -6,7 +6,6 @@
 #include <string>
 #include <algorithm>
 #include <cstdio>
-#include <climits>
 #include <csignal>
 #include <cstdlib>
 #include <limits>
@@ -40,6 +39,10 @@ constexpr float CHAR_ASPECT = 0.5f; // char pixel width / char pixel height; typ
 const float DIRECTOR_STAGE_SECONDS = 5.0f;
 const float DIRECTOR_FADE_SECONDS = 1.2f;
 
+constexpr float Z_EPSILON = 0.03f;
+
+enum class Stage { PLASMA, FLARE, TUNNEL, METABALL, GOURAUD };
+
 struct Vec3 {
     float x, y, z;
 };
@@ -51,6 +54,7 @@ struct Vec2 {
 struct Pixel {
     char c = ' ';
     int r = 255, g = 255, b = 255;
+    bool bold = false;
 };
 
 float clamp01(float v) {
@@ -80,9 +84,10 @@ void scaleRgb(Pixel& p, float s) {
     p.b = sat8((int)(p.b * s));
 }
 
+// Kick pulse at ~120 BPM (every 0.5 s). Returns 0..1 kick amplitude.
 float beatPulse(float t) {
     float p = t * 2.0f;
-    p = p - std::floor(p); // beat every 0.5s
+    p = p - std::floor(p); // 0..1 over each 0.5 s period
     if (p > 0.22f) return 0.0f;
     float a = 1.0f - clamp01(p / 0.22f);
     return a * a;
@@ -200,26 +205,42 @@ void applyMetaballsOverlay(std::vector<std::vector<Pixel>>& buffer, int width, i
     }
 }
 
+struct Star { int x, y; };
+
 void drawStarfield(std::vector<std::vector<Pixel>>& buffer, int width, int height, float t, float strength) {
     if (strength <= 0.001f) return;
-    for (int y = 1; y < height - 2; ++y) {
-        for (int x = 1; x < width - 1; ++x) {
-            float n = hash01(x, y, 73);
-            if (n > 0.012f) continue;
 
-            float twinkle = 0.5f + 0.5f * std::sin(t * (4.0f + n * 8.0f) + n * 50.0f);
-            float vis = twinkle * strength;
-            if (vis < 0.20f) continue;
-
-            Pixel& p = buffer[y][x];
-            addRgb(p, (int)(140.0f * vis), (int)(120.0f * vis), (int)(170.0f * vis));
-            if (vis > 0.62f) p.c = '.';
+    // Cache star positions once, rebuild on terminal resize
+    static std::vector<Star> cached_stars;
+    static int cached_w = 0, cached_h = 0;
+    if (cached_stars.empty() || width != cached_w || height != cached_h) {
+        cached_stars.clear();
+        cached_w = width;
+        cached_h = height;
+        for (int y = 1; y < height - 2; ++y) {
+            for (int x = 1; x < width - 1; ++x) {
+                if (hash01(x, y, 73) <= 0.012f) {
+                    cached_stars.push_back({x, y});
+                }
+            }
         }
+    }
+
+    for (const auto& star : cached_stars) {
+        int x = star.x, y = star.y;
+        float n = hash01(x, y, 73);
+        float twinkle = 0.5f + 0.5f * std::sin(t * (4.0f + n * 8.0f) + n * 50.0f);
+        float vis = twinkle * strength;
+        if (vis < 0.20f) continue;
+
+        Pixel& p = buffer[y][x];
+        addRgb(p, (int)(140.0f * vis), (int)(120.0f * vis), (int)(170.0f * vis));
+        if (vis > 0.62f) p.c = '.';
     }
 }
 
-void dimBaseForStage(std::vector<std::vector<Pixel>>& buffer, int width, int height, int stage, float alpha) {
-    if (stage <= 0 || alpha <= 0.001f) return;
+void dimBaseForStage(std::vector<std::vector<Pixel>>& buffer, int width, int height, Stage stage, float alpha) {
+    if (stage == Stage::PLASMA || alpha <= 0.001f) return;
     float s = 1.0f - (0.25f + 0.20f * alpha); // stronger separation from base scene
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
@@ -243,7 +264,8 @@ void applyPostFX(std::vector<std::vector<Pixel>>& buffer, int width, int height,
 
             float dx = (x - cx) * inv_rx;
             float dy = (y - cy) * inv_ry;
-            float vignette = 1.0f - clamp01(dx * dx + dy * dy) * 0.28f;
+            // No vignette on the bottom rows used by the scroller (wave bounces ±1)
+            float vignette = (y >= height - 3) ? 1.0f : (1.0f - clamp01(dx * dx + dy * dy) * 0.28f);
 
             float shade = scan * pulse * vignette;
             p.r = sat8((int)(p.r * shade));
@@ -253,24 +275,43 @@ void applyPostFX(std::vector<std::vector<Pixel>>& buffer, int width, int height,
     }
 }
 
-void drawStageBadge(std::vector<std::vector<Pixel>>& buffer, int width, int height, int stage, float alpha) {
+void drawStageBadge(std::vector<std::vector<Pixel>>& buffer, int width, int height, Stage stage, float alpha) {
     if (alpha < 0.12f) return;
     int x0 = 2;
     int y0 = 1;
     if (y0 >= height) return;
 
-    std::string label = "PLASMA";
-    if (stage == 1) label = "FLARE";
-    if (stage == 2) label = "TUNNEL";
-    if (stage == 3) label = "METABALL";
-    if (stage == 4) label = "GOURAUD";
+    std::string label;
+    if (stage == Stage::FLARE) label = "FLARE";
+    else if (stage == Stage::TUNNEL) label = "TUNNEL";
+    else if (stage == Stage::METABALL) label = "METABALL";
+    else if (stage == Stage::GOURAUD) label = "GOURAUD";
+    else label = "PLASMA";
 
     for (int i = 0; i < (int)label.size() && x0 + i < width; ++i) {
         int x = x0 + i;
         float reveal = smoothGate((alpha - 0.12f) / 0.88f);
-        if (hash01(x, y0, 404 + stage) > reveal) continue;
+        if (hash01(x, y0, 404 + static_cast<int>(stage)) > reveal) continue;
         Pixel& p = buffer[y0][x];
         p.c = label[i];
+    }
+}
+
+// Convert hue (0..1) to normalized RGB components (0..1 each)
+void hsvToRgbNorm(float hue, float& rv, float& gv, float& bv) {
+    hue = std::fmod(hue, 1.0f);
+    if (hue < 0.0f) hue += 1.0f;
+    float h6 = hue * 6.0f;
+    int hi = (int)h6 % 6;
+    float f = h6 - std::floor(h6);
+    float q = 1.0f - f;
+    switch (hi) {
+        case 0: rv = 1.0f; gv = f;    bv = 0.0f; break;
+        case 1: rv = q;    gv = 1.0f; bv = 0.0f; break;
+        case 2: rv = 0.0f; gv = 1.0f; bv = f;    break;
+        case 3: rv = 0.0f; gv = q;    bv = 1.0f; break;
+        case 4: rv = f;    gv = 0.0f; bv = 1.0f; break;
+        default: rv = 1.0f; gv = 0.0f; bv = q;    break;
     }
 }
 
@@ -292,19 +333,8 @@ void drawScroller(std::vector<std::vector<Pixel>>& buffer, int width, int height
         if (y < 0 || y >= height) continue;
 
         float hue = std::fmod(0.18f + x * 0.012f + t * 0.09f, 1.0f);
-        float h6 = hue * 6.0f;
-        int hi = (int)h6 % 6;
-        float f = h6 - std::floor(h6);
-        float q = 1.0f - f;
         float rv, gv, bv;
-        switch (hi) {
-            case 0: rv = 1.0f; gv = f;    bv = 0.0f; break;
-            case 1: rv = q;    gv = 1.0f; bv = 0.0f; break;
-            case 2: rv = 0.0f; gv = 1.0f; bv = f;    break;
-            case 3: rv = 0.0f; gv = q;    bv = 1.0f; break;
-            case 4: rv = f;    gv = 0.0f; bv = 1.0f; break;
-            default: rv = 1.0f; gv = 0.0f; bv = q;   break;
-        }
+        hsvToRgbNorm(hue, rv, gv, bv);
 
         int r = sat8((int)((90.0f + rv * 165.0f) * strength));
         int g = sat8((int)((90.0f + gv * 165.0f) * strength));
@@ -312,6 +342,7 @@ void drawScroller(std::vector<std::vector<Pixel>>& buffer, int width, int height
 
         Pixel& p = buffer[y][x];
         p.c = ch;
+        p.bold = true;
         p.r = sat8((int)(p.r * (1.0f - 0.7f * strength) + r * 0.7f * strength));
         p.g = sat8((int)(p.g * (1.0f - 0.7f * strength) + g * 0.7f * strength));
         p.b = sat8((int)(p.b * (1.0f - 0.7f * strength) + b * 0.7f * strength));
@@ -341,27 +372,13 @@ void drawLogos(std::vector<std::vector<Pixel>>& buffer, int width, int height,
     float reveal = smoothGate(std::min(appear, remain));
     float vanish = 1.0f - remain;
 
-    int y_logo1 = (int)std::round(1.0f - (1.0f - appear) * 3.0f - vanish * 2.0f);
+    int y_logo1 = std::max(0, (int)std::round(1.0f - (1.0f - appear) * 3.0f - vanish * 2.0f));
     int y_logo2 = (int)std::round(height - (int)logo2.size() - 1
                                   + (1.0f - appear) * 3.0f + vanish * 2.0f);
 
     auto rainbowColor = [&](float hue, float lift, int& r, int& g, int& b) {
-        hue = std::fmod(hue, 1.0f);
-        if (hue < 0.0f) hue += 1.0f;
-        float h6 = hue * 6.0f;
-        int hi = (int)h6 % 6;
-        float f = h6 - std::floor(h6);
-        float q = 1.0f - f;
         float rv, gv, bv;
-        switch (hi) {
-            case 0: rv = 1.0f; gv = f;    bv = 0.0f; break;
-            case 1: rv = q;    gv = 1.0f; bv = 0.0f; break;
-            case 2: rv = 0.0f; gv = 1.0f; bv = f;    break;
-            case 3: rv = 0.0f; gv = q;    bv = 1.0f; break;
-            case 4: rv = f;    gv = 0.0f; bv = 1.0f; break;
-            default: rv = 1.0f; gv = 0.0f; bv = q;    break;
-        }
-
+        hsvToRgbNorm(hue, rv, gv, bv);
         r = sat8((int)((80.0f + rv * 175.0f) * lift));
         g = sat8((int)((80.0f + gv * 175.0f) * lift));
         b = sat8((int)((80.0f + bv * 175.0f) * lift));
@@ -466,6 +483,10 @@ void getTerminalSize(int& w, int& h) {
         h = 45; // 16:9 visual default (160 * CHAR_ASPECT / 45 ≈ 16/9)
     }
 }
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 
 std::string resolveAssetPath(const char* argv0, const std::string& filename) {
     char exe_path[PATH_MAX];
@@ -623,7 +644,7 @@ int main(int argc, char** argv) {
         zbuffer.assign(static_cast<size_t>(width) * static_cast<size_t>(height),
                         std::numeric_limits<float>::max());
         frame.clear();
-        frame.reserve(static_cast<size_t>(width) * static_cast<size_t>(height) * 20);
+        frame.reserve(static_cast<size_t>(width) * static_cast<size_t>(height) * 24);
     };
     resizeBuffers();
 
@@ -651,6 +672,7 @@ int main(int argc, char** argv) {
     bool  tunnel_was_active = false;
     int   prev_stage = -1;
     float stage_flash = 0.0f;
+    auto prev_time = start_time;
 
     while (g_running) {
         if (g_resize) {
@@ -664,9 +686,8 @@ int main(int argc, char** argv) {
         float t = std::chrono::duration<float>(current_time - start_time).count();
         float beat = beatPulse(t);
         // Director timeline: one effect per stage, clearly visible.
-        // Start from first effect stage so users immediately see changes.
         float director_cycle = std::fmod(t + DIRECTOR_STAGE_SECONDS, DIRECTOR_STAGE_SECONDS * 5.0f);
-        int stage = (int)(director_cycle / DIRECTOR_STAGE_SECONDS); // 0..4
+        Stage stage = static_cast<Stage>((int)(director_cycle / DIRECTOR_STAGE_SECONDS));
         float stage_time = std::fmod(director_cycle, DIRECTOR_STAGE_SECONDS);
         float fade_in = smoothGate(stage_time / DIRECTOR_FADE_SECONDS);
         float fade_out = smoothGate((DIRECTOR_STAGE_SECONDS - stage_time) / DIRECTOR_FADE_SECONDS);
@@ -677,20 +698,24 @@ int main(int argc, char** argv) {
         float metaballs_strength = 0.0f;
         float star_strength = 0.0f;
         float gouraud_strength = 0.0f;
-        if (stage == 1) flare_strength = stage_alpha;
-        if (stage == 2) tunnel_strength = stage_alpha;
-        if (stage == 3) metaballs_strength = stage_alpha;
-        if (stage == 4) gouraud_strength = stage_alpha;
-        if (stage >= 2) star_strength = stage_alpha;
+        if (stage == Stage::FLARE) flare_strength = stage_alpha;
+        if (stage == Stage::TUNNEL) tunnel_strength = stage_alpha;
+        if (stage == Stage::METABALL) metaballs_strength = stage_alpha;
+        if (stage == Stage::GOURAUD) gouraud_strength = stage_alpha;
+        if (stage >= Stage::TUNNEL) star_strength = stage_alpha;
 
-        if (prev_stage != -1 && stage != prev_stage) {
+        if (prev_stage != -1 && static_cast<int>(stage) != prev_stage) {
             stage_flash = 0.65f;
         }
-        prev_stage = stage;
-        stage_flash *= 0.88f;
+        prev_stage = static_cast<int>(stage);
+        float dt = std::chrono::duration<float>(current_time - prev_time).count();
+        prev_time = current_time;
+        if (stage_flash > 0.001f) {
+            stage_flash = std::max(0.0f, stage_flash - 2.0f * dt);
+        }
 
         // Persistent cube↔pyramid morph: animate during tunnel, hold shape otherwise
-        bool tunnel_active = (stage == 2);
+        bool tunnel_active = (stage == Stage::TUNNEL);
         if (tunnel_active) {
             float p = smoothGate(stage_time / DIRECTOR_FADE_SECONDS); // rises 0→1, then holds at 1
             shape_morph = (morph_dir > 0.0f) ? p : (1.0f - p);
@@ -862,7 +887,7 @@ int main(int argc, char** argv) {
                 if (ix >= 0 && ix < width && iy >= 0 && iy < height) {
                     float z = z1 + alpha * (z2 - z1);
                     size_t idx = static_cast<size_t>(iy) * static_cast<size_t>(width) + static_cast<size_t>(ix);
-                    if (z <= zbuffer[idx] + 0.03f) {
+                    if (z <= zbuffer[idx] + Z_EPSILON) {
                         buffer[iy][ix] = {'*', 255, 255, 255};
                     }
                 }
@@ -876,8 +901,8 @@ int main(int argc, char** argv) {
         applyTunnelOverlay(buffer, width, height, t, tunnel_strength * 1.35f);
         applyMetaballsOverlay(buffer, width, height, t, metaballs_strength * 1.35f);
         drawStarfield(buffer, width, height, t, star_strength);
-        drawScroller(buffer, width, height, t, 0.45f + 0.55f * stage_alpha);
-        if (stage == 0) drawLogos(buffer, width, height, ascii_logo1, ascii_logo2, t, stage_alpha, stage_time);
+        drawScroller(buffer, width, height, t, 0.70f + 0.30f * stage_alpha);
+        if (stage == Stage::PLASMA) drawLogos(buffer, width, height, ascii_logo1, ascii_logo2, t, stage_alpha, stage_time);
         drawStageBadge(buffer, width, height, stage, stage_alpha);
         applyStageFlash(buffer, width, height, stage_flash + beat * 0.12f);
         applyPostFX(buffer, width, height, t, beat);
@@ -886,9 +911,14 @@ int main(int argc, char** argv) {
         frame.clear();
         frame += MOVE_CURSOR_HOME;
         int last_r = -1, last_g = -1, last_b = -1;
+        bool last_bold = false;
         for (int y = 0; y < height; ++y) {
             for (int x = 0; x < width; ++x) {
                 const auto& p = buffer[y][x];
+                if (p.bold != last_bold) {
+                    frame += p.bold ? "\033[1m" : "\033[22m";
+                    last_bold = p.bold;
+                }
                 if (p.r != last_r || p.g != last_g || p.b != last_b) {
                     char esc[32];
                     int esc_len = snprintf(esc, sizeof(esc), "\033[38;2;%d;%d;%dm", p.r, p.g, p.b);
@@ -905,7 +935,11 @@ int main(int argc, char** argv) {
         }
         std::cout << frame << std::flush;
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        // Frame timing: sleep for remaining time to maintain ~33 FPS
+        auto render_end = std::chrono::steady_clock::now();
+        float render_ms = std::chrono::duration<float>(render_end - current_time).count() * 1000.0f;
+        int sleep_ms = std::max(1, 30 - (int)(render_ms + 0.5f));
+        std::this_thread::sleep_for(std::chrono::milliseconds(sleep_ms));
     }
 
     return 0;

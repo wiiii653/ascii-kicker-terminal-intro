@@ -38,7 +38,7 @@ A C++17 ANSI/ASCII demoscene-style terminal renderer with a plasma background, d
 - Combines multiple layers:
   - plasma field
   - rotating cube (filled faces + visible edges, depth-tested)
-  - staged effect overlays (flare, raster bars, tunnel, metaballs, starfield)
+  - staged effect overlays (flare, tunnel, metaballs, starfield, Gouraud shading)
   - post FX (scanline + beat pulse)
 - Uses an automatic "director" timeline that switches effect stages every few seconds.
 
@@ -107,11 +107,11 @@ Playback is driven automatically by time.
 
 - `Ctrl+C`: stop demo cleanly (SIGINT handled, terminal restored).
 - Automatic stage progression:
-  - Stage 0: `PLASMA` (base scene)
+  - Stage 0: `PLASMA` (base scene, logos)
   - Stage 1: `FLARE`
-  - Stage 2: `RASTER`
-  - Stage 3: `TUNNEL`
-  - Stage 4: `METABALL`
+  - Stage 2: `TUNNEL` (cube ↔ pyramid morph)
+  - Stage 3: `METABALL`
+  - Stage 4: `GOURAUD` (per-vertex lighting on cube)
 
 Stage labels are shown in the top-left badge during playback.
 

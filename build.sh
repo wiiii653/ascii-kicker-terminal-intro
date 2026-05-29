@@ -18,7 +18,7 @@ echo "==> Done — binary at ${BUILD_DIR}/plasma"
 # Copy assets to build directory so binary finds them alongside itself
 for asset in ascii_logos.txt ascii_kicker.mp3; do
     if [ -f "${SCRIPT_DIR}/${asset}" ]; then
-        cp -n "${SCRIPT_DIR}/${asset}" "${BUILD_DIR}/${asset}" 2>/dev/null || true
+        cp -f "${SCRIPT_DIR}/${asset}" "${BUILD_DIR}/${asset}" 2>/dev/null || true
     fi
 done
 
