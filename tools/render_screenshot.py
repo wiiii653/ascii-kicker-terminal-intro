@@ -15,7 +15,6 @@ raw = raw.decode("utf-8", errors="replace")
 # We strip movement codes and just keep the content with SGR colors
 lines_raw = raw.split("\n")
 
-# Extract one full frame — skip early lines until we see a dense pattern
 # then take ~45 lines
 segments_per_line = []
 for line in lines_raw:
