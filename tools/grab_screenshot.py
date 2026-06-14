@@ -96,6 +96,8 @@ if __name__ == "__main__":
     lines = clean.split('\n')
     print(f"Captured {len(lines)} lines of output")
     # Save the text version too
-    with open("/tmp/plasma_clean.txt", "w") as f:
+    import os
+    tmp_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plasma_clean.txt")
+    with open(tmp_path, "w") as f:
         f.write('\n'.join(lines[:160]))
     render_terminal_screenshot(parse_ansi_frames(raw), sys.argv[1] if len(sys.argv) > 1 else "screenshot.png")

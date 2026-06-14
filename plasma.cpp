@@ -66,7 +66,9 @@ int sat8(int v) {
 }
 
 float hash01(int x, int y, int seed) {
-    unsigned int h = (unsigned int)(x * 374761393u) ^ (unsigned int)(y * 668265263u) ^ (unsigned int)(seed * 2246822519u);
+    unsigned int h = (static_cast<unsigned int>(x) * 374761393u)
+                   ^ (static_cast<unsigned int>(y) * 668265263u)
+                   ^ (static_cast<unsigned int>(seed) * 2246822519u);
     h = (h ^ (h >> 13)) * 1274126177u;
     h ^= (h >> 16);
     return (h & 0xFFFFFF) / 16777215.0f;
@@ -207,26 +209,33 @@ void applyMetaballsOverlay(std::vector<std::vector<Pixel>>& buffer, int width, i
 
 struct Star { int x, y; };
 
-void drawStarfield(std::vector<std::vector<Pixel>>& buffer, int width, int height, float t, float strength) {
-    if (strength <= 0.001f) return;
+struct StarfieldCache {
+    std::vector<Star> stars;
+    int w = 0, h = 0;
 
-    // Cache star positions once, rebuild on terminal resize
-    static std::vector<Star> cached_stars;
-    static int cached_w = 0, cached_h = 0;
-    if (cached_stars.empty() || width != cached_w || height != cached_h) {
-        cached_stars.clear();
-        cached_w = width;
-        cached_h = height;
+    void rebuild(int width, int height) {
+        stars.clear();
+        w = width;
+        h = height;
         for (int y = 1; y < height - 2; ++y) {
             for (int x = 1; x < width - 1; ++x) {
                 if (hash01(x, y, 73) <= 0.012f) {
-                    cached_stars.push_back({x, y});
+                    stars.push_back({x, y});
                 }
             }
         }
     }
+};
 
-    for (const auto& star : cached_stars) {
+void drawStarfield(std::vector<std::vector<Pixel>>& buffer, int width, int height,
+                   float t, float strength, StarfieldCache& cache) {
+    if (strength <= 0.001f) return;
+
+    if (cache.stars.empty() || width != cache.w || height != cache.h) {
+        cache.rebuild(width, height);
+    }
+
+    for (const auto& star : cache.stars) {
         int x = star.x, y = star.y;
         float n = hash01(x, y, 73);
         float twinkle = 0.5f + 0.5f * std::sin(t * (4.0f + n * 8.0f) + n * 50.0f);
@@ -460,18 +469,20 @@ void drawLogos(std::vector<std::vector<Pixel>>& buffer, int width, int height,
     drawBlock(logo2, y_logo2, 0.58f, 1729);
 }
 
-namespace {
-volatile std::sig_atomic_t g_running = 1;
-volatile std::sig_atomic_t g_resize = 0;
+struct SignalState {
+    volatile std::sig_atomic_t running = 1;
+    volatile std::sig_atomic_t resize = 0;
+};
+
+SignalState g_signals;
 
 void signalHandler(int /*signum*/) {
-    g_running = 0;
+    g_signals.running = 0;
 }
 
 void resizeHandler(int /*signum*/) {
-    g_resize = 1;
+    g_signals.resize = 1;
 }
-} // namespace
 
 void getTerminalSize(int& w, int& h) {
     struct winsize ws;
@@ -637,6 +648,7 @@ int main(int argc, char** argv) {
     std::vector<Vec2> projected(vertices.size());
     std::vector<float> projected_z(vertices.size());
     std::vector<float> zbuffer;
+    StarfieldCache starfield_cache;
     std::string frame;
 
     auto resizeBuffers = [&]() {
@@ -674,9 +686,9 @@ int main(int argc, char** argv) {
     float stage_flash = 0.0f;
     auto prev_time = start_time;
 
-    while (g_running) {
-        if (g_resize) {
-            g_resize = 0;
+    while (g_signals.running) {
+        if (g_signals.resize) {
+            g_signals.resize = 0;
             getTerminalSize(width, height);
             resizeBuffers();
             std::cout << CLEAR_SCREEN << std::flush;
@@ -900,7 +912,7 @@ int main(int argc, char** argv) {
         applyGlobalFlare(buffer, width, height, t, beat, flare_strength * 1.35f);
         applyTunnelOverlay(buffer, width, height, t, tunnel_strength * 1.35f);
         applyMetaballsOverlay(buffer, width, height, t, metaballs_strength * 1.35f);
-        drawStarfield(buffer, width, height, t, star_strength);
+        drawStarfield(buffer, width, height, t, star_strength, starfield_cache);
         drawScroller(buffer, width, height, t, 0.70f + 0.30f * stage_alpha);
         if (stage == Stage::PLASMA) drawLogos(buffer, width, height, ascii_logo1, ascii_logo2, t, stage_alpha, stage_time);
         drawStageBadge(buffer, width, height, stage, stage_alpha);

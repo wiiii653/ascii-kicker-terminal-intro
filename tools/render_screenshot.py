@@ -3,10 +3,12 @@
 import subprocess, os, re
 from PIL import Image, ImageDraw, ImageFont
 
-OUTFILE = "/home/igi/codex/c++/ascii_plasma/screenshot.png"
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_DIR = os.path.dirname(SCRIPT_DIR)
+OUTFILE = os.path.join(PROJECT_DIR, "screenshot.png")
 
 # Capture raw output with ANSI codes intact
-os.chdir("/home/igi/codex/c++/ascii_plasma")
+os.chdir(PROJECT_DIR)
 p = subprocess.run(["timeout", "2", "./build/plasma"], capture_output=True, timeout=5)
 raw = (p.stdout or b"") + (p.stderr or b"")
 raw = raw.decode("utf-8", errors="replace")

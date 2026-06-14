@@ -41,3 +41,8 @@ else()
         target_include_directories(plasma PRIVATE ${SDL2_MIXER_INCLUDE_DIRS})
     endif()
 endif()
+
+include(GNUInstallDirs)
+
+install(TARGETS plasma RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES ascii_logos.txt ascii_kicker.mp3 DESTINATION ${CMAKE_INSTALL_DATADIR}/plasma)
