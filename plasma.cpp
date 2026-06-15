@@ -373,7 +373,7 @@ void applyStageFlash(std::vector<std::vector<Pixel>>& buffer, int width, int hei
 
 void drawLogos(std::vector<std::vector<Pixel>>& buffer, int width, int height,
                const std::vector<std::string>& logo1, const std::vector<std::string>& logo2,
-               float t, float alpha, float stage_time) {
+               float t, float alpha, float stage_time, bool is_landscape) {
     if (alpha < 0.035f || logo1.empty() || logo2.empty()) return;
 
     float appear = smoothGate(stage_time / DIRECTOR_FADE_SECONDS);
@@ -381,9 +381,17 @@ void drawLogos(std::vector<std::vector<Pixel>>& buffer, int width, int height,
     float reveal = smoothGate(std::min(appear, remain));
     float vanish = 1.0f - remain;
 
-    int y_logo1 = std::max(0, (int)std::round(1.0f - (1.0f - appear) * 3.0f - vanish * 2.0f));
-    int y_logo2 = (int)std::round(height - (int)logo2.size() - 1
+    int y_logo1, y_logo2;
+    if (is_landscape) {
+        // Landscape: vertically centered on left/right sides
+        y_logo1 = (height - (int)logo1.size()) / 2;
+        y_logo2 = (height - (int)logo2.size()) / 2;
+    } else {
+        // Portrait: top and bottom (original behavior)
+        y_logo1 = std::max(0, (int)std::round(1.0f - (1.0f - appear) * 3.0f - vanish * 2.0f));
+        y_logo2 = (int)std::round(height - (int)logo2.size() - 1
                                   + (1.0f - appear) * 3.0f + vanish * 2.0f);
+    }
 
     auto rainbowColor = [&](float hue, float lift, int& r, int& g, int& b) {
         float rv, gv, bv;
@@ -403,12 +411,10 @@ void drawLogos(std::vector<std::vector<Pixel>>& buffer, int width, int height,
         p.b = sat8((int)(p.b * (1.0f - a) + b * a));
     };
 
-    auto drawBlock = [&](const std::vector<std::string>& lines, int y0, float hue_offset, int seed_offset) {
+    auto drawBlock = [&](const std::vector<std::string>& lines, int x0, int y0, float hue_offset, int seed_offset) {
         int max_w = 0;
         for (const auto& l : lines) max_w = std::max(max_w, (int)l.size());
         if (max_w <= 0) return;
-
-        int x0 = (width - max_w) / 2;
         float cx = (max_w - 1) * 0.5f;
         float cy = ((int)lines.size() - 1) * 0.5f;
         float transition_echo = smoothGate((1.0f - appear) * 1.25f + vanish * 1.15f);
@@ -465,8 +471,27 @@ void drawLogos(std::vector<std::vector<Pixel>>& buffer, int width, int height,
         }
     };
 
-    drawBlock(logo1, y_logo1, 0.02f, 911);
-    drawBlock(logo2, y_logo2, 0.58f, 1729);
+    if (is_landscape) {
+        // Landscape: logo1 slides in from left, logo2 slides in from right
+        int max_w1 = 0, max_w2 = 0;
+        for (const auto& l : logo1) max_w1 = std::max(max_w1, (int)l.size());
+        for (const auto& l : logo2) max_w2 = std::max(max_w2, (int)l.size());
+        float slide1 = (1.0f - appear) * -(max_w1 + 4.0f) + vanish * (max_w1 + 4.0f);
+        float slide2 = (1.0f - appear) * (max_w2 + 4.0f) - vanish * (max_w2 + 4.0f);
+        int x_logo1 = std::max(-max_w1, (int)std::round(2.0f + slide1));
+        int x_logo2 = std::min(width, (int)std::round(width - max_w2 - 2.0f + slide2));
+        drawBlock(logo1, x_logo1, y_logo1, 0.02f, 911);
+        drawBlock(logo2, x_logo2, y_logo2, 0.58f, 1729);
+    } else {
+        // Portrait: both centered horizontally
+        int max_w1 = 0, max_w2 = 0;
+        for (const auto& l : logo1) max_w1 = std::max(max_w1, (int)l.size());
+        for (const auto& l : logo2) max_w2 = std::max(max_w2, (int)l.size());
+        int x_logo1 = (width - max_w1) / 2;
+        int x_logo2 = (width - max_w2) / 2;
+        drawBlock(logo1, x_logo1, y_logo1, 0.02f, 911);
+        drawBlock(logo2, x_logo2, y_logo2, 0.58f, 1729);
+    }
 }
 
 struct SignalState {
@@ -571,6 +596,7 @@ float edgeFn(float ax, float ay, float bx, float by, float cx, float cy) {
 int main(int argc, char** argv) {
     int width = 0, height = 0;
     getTerminalSize(width, height);
+    bool is_landscape = (width * CHAR_ASPECT >= height);
     const float scale = 0.45f; // Keep cube fully visible in viewport
     const float distance = 4.0f;
 
@@ -690,6 +716,7 @@ int main(int argc, char** argv) {
         if (g_signals.resize) {
             g_signals.resize = 0;
             getTerminalSize(width, height);
+            is_landscape = (width * CHAR_ASPECT >= height);
             resizeBuffers();
             std::cout << CLEAR_SCREEN << std::flush;
         }
@@ -791,6 +818,7 @@ int main(int argc, char** argv) {
         // 2. Draw Animated Cube
         const float center_x = (width - 1) * 0.5f;
         const float center_y = (height - 1) * 0.5f;
+        const float cube_scale = is_landscape ? scale * 1.8f : scale;
 
         float ax = t * 0.5f + beat * 0.08f;
         float ay = t * 0.8f + std::sin(t * 0.6f) * 0.05f;
@@ -806,8 +834,8 @@ int main(int argc, char** argv) {
             }
             Vec3 rotated = rotate(v, ax, ay, az);
             float z_proj = rotated.z + distance;
-            float px = (rotated.x / z_proj) * scale * (height / CHAR_ASPECT) + center_x; // aspect-corrected square
-            float py = (rotated.y / z_proj) * scale * height + center_y;
+            float px = (rotated.x / z_proj) * cube_scale * (height / CHAR_ASPECT) + center_x; // aspect-corrected square
+            float py = (rotated.y / z_proj) * cube_scale * height + center_y;
             projected[i] = {px, py};
             projected_z[i] = z_proj;
         }
@@ -914,7 +942,7 @@ int main(int argc, char** argv) {
         applyMetaballsOverlay(buffer, width, height, t, metaballs_strength * 1.35f);
         drawStarfield(buffer, width, height, t, star_strength, starfield_cache);
         drawScroller(buffer, width, height, t, 0.70f + 0.30f * stage_alpha);
-        if (stage == Stage::PLASMA) drawLogos(buffer, width, height, ascii_logo1, ascii_logo2, t, stage_alpha, stage_time);
+        if (stage == Stage::PLASMA) drawLogos(buffer, width, height, ascii_logo1, ascii_logo2, t, stage_alpha, stage_time, is_landscape);
         drawStageBadge(buffer, width, height, stage, stage_alpha);
         applyStageFlash(buffer, width, height, stage_flash + beat * 0.12f);
         applyPostFX(buffer, width, height, t, beat);
