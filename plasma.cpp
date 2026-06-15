@@ -383,11 +383,11 @@ void drawLogos(std::vector<std::vector<Pixel>>& buffer, int width, int height,
 
     int y_logo1, y_logo2;
     if (is_landscape) {
-        // Landscape: vertically centered on left/right sides
+        // Wide screen? Logos stand guard on both flanks
         y_logo1 = (height - (int)logo1.size()) / 2;
         y_logo2 = (height - (int)logo2.size()) / 2;
     } else {
-        // Portrait: top and bottom (original behavior)
+        // Tall screen? Logos stack top and bottom like old times
         y_logo1 = std::max(0, (int)std::round(1.0f - (1.0f - appear) * 3.0f - vanish * 2.0f));
         y_logo2 = (int)std::round(height - (int)logo2.size() - 1
                                   + (1.0f - appear) * 3.0f + vanish * 2.0f);
@@ -472,7 +472,7 @@ void drawLogos(std::vector<std::vector<Pixel>>& buffer, int width, int height,
     };
 
     if (is_landscape) {
-        // Landscape: logo1 slides in from left, logo2 slides in from right
+        // Wide again — ASCII KICKER slides in from the left, OJNEN from the right
         int max_w1 = 0, max_w2 = 0;
         for (const auto& l : logo1) max_w1 = std::max(max_w1, (int)l.size());
         for (const auto& l : logo2) max_w2 = std::max(max_w2, (int)l.size());
@@ -483,7 +483,7 @@ void drawLogos(std::vector<std::vector<Pixel>>& buffer, int width, int height,
         drawBlock(logo1, x_logo1, y_logo1, 0.02f, 911);
         drawBlock(logo2, x_logo2, y_logo2, 0.58f, 1729);
     } else {
-        // Portrait: both centered horizontally
+        // Tall again — both logos meet in the center
         int max_w1 = 0, max_w2 = 0;
         for (const auto& l : logo1) max_w1 = std::max(max_w1, (int)l.size());
         for (const auto& l : logo2) max_w2 = std::max(max_w2, (int)l.size());
